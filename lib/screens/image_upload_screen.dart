@@ -2,7 +2,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../config/app_colors.dart';
-import '../services/image_service.dart';
 import 'chat_diagnosis_screen.dart';
 
 class ImageUploadScreen extends StatefulWidget {
@@ -15,15 +14,21 @@ class ImageUploadScreen extends StatefulWidget {
 class _ImageUploadScreenState extends State<ImageUploadScreen> {
   File? _selectedImage;
   bool _isProcessing = false;
+  final ImagePicker _picker = ImagePicker();
 
   Future<void> _pickImage(ImageSource source) async {
     try {
       setState(() => _isProcessing = true);
 
-      final pickedImage = await ImageService.pickImage(source);
+      final XFile? pickedFile = await _picker.pickImage(
+        source: source,
+        maxWidth: 1024,
+        maxHeight: 1024,
+        imageQuality: 85,
+      );
 
-      if (pickedImage != null) {
-        setState(() => _selectedImage = pickedImage);
+      if (pickedFile != null) {
+        setState(() => _selectedImage = File(pickedFile.path));
       }
     } catch (e) {
       _showError('Failed to pick image: $e');
@@ -32,40 +37,27 @@ class _ImageUploadScreenState extends State<ImageUploadScreen> {
     }
   }
 
-  Future<void> _compressAndProceed() async {
+  Future<void> _proceedWithImage() async {
     if (_selectedImage == null) return;
 
-    try {
-      setState(() => _isProcessing = true);
+    setState(() => _isProcessing = true);
 
-      // Compress the image
-      final compressedImage = await ImageService.compressImage(_selectedImage!);
+    // Simulate processing delay
+    await Future.delayed(const Duration(seconds: 1));
 
-      // Convert to base64
-      final base64Image = await ImageService.imageToBase64(compressedImage);
-
-      // Navigate to chat diagnosis with image
-      if (mounted) {
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(
-            builder: (context) => ChatDiagnosisScreen(
-              initialSymptom: 'Image uploaded',
-              imageBase64: base64Image,
-            ),
+    if (mounted) {
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (context) => const ChatDiagnosisScreen(
+            initialSymptom: 'Image uploaded',
+            imageBase64: 'dummy_base64_data', // Placeholder
           ),
-        );
-      }
-
-      // Clean up compressed file
-      await compressedImage.delete();
-    } catch (e) {
-      _showError('Failed to process image: $e');
-    } finally {
-      if (mounted) {
-        setState(() => _isProcessing = false);
-      }
+        ),
+      );
     }
+
+    setState(() => _isProcessing = false);
   }
 
   void _showError(String message) {
@@ -249,7 +241,7 @@ class _ImageUploadScreenState extends State<ImageUploadScreen> {
 
   Widget _buildProceedButton() {
     return ElevatedButton(
-      onPressed: _compressAndProceed,
+      onPressed: _proceedWithImage,
       style: ElevatedButton.styleFrom(
         backgroundColor: AppColors.primary,
         padding: const EdgeInsets.symmetric(vertical: AppColors.spacingMedium),

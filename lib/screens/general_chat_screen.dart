@@ -2,9 +2,6 @@ import 'package:flutter/material.dart';
 import '../config/app_colors.dart';
 import '../config/app_constants.dart';
 import '../models/question_model.dart';
-import '../services/gemini_service.dart';
-import '../services/general_prompt_builder.dart';
-import '../services/response_parser.dart';
 import '../widgets/question_widget.dart';
 import 'results_screen.dart';
 
@@ -18,64 +15,50 @@ class GeneralChatScreen extends StatefulWidget {
 }
 
 class _GeneralChatScreenState extends State<GeneralChatScreen> {
-  List<Map<String, String>> conversationHistory = [];
   List<QuestionModel> currentQuestions = [];
   Map<String, TextEditingController> controllers = {};
   Map<String, String?> selectedOptions = {};
   bool isLoading = false;
-  bool diagnosisComplete = false;
-  String? finalDiagnosis;
+  int questionCount = 0;
 
   @override
   void initState() {
     super.initState();
-    conversationHistory.add({
-      'role': 'user',
-      'content': 'Primary Symptom: ${widget.initialSymptom}',
-    });
-    _generateNextQuestions();
+    _generateDummyQuestions();
   }
 
-  Future<void> _generateNextQuestions() async {
+  void _generateDummyQuestions() {
     setState(() {
       isLoading = true;
     });
 
     _disposeControllers();
 
-    try {
-      String prompt = _buildPrompt();
-      String response = await GeminiService.generateContent(prompt);
-      _parseResponse(response);
-    } catch (e) {
-      _handleError(e);
-    } finally {
+    Future.delayed(const Duration(seconds: 2), () {
       if (mounted) {
+        _loadDummyQuestions();
         setState(() {
           isLoading = false;
         });
       }
-    }
+    });
   }
 
-  String _buildPrompt() {
-    if (conversationHistory.length == 1) {
-      return GeneralPromptBuilder.buildInitialPrompt(widget.initialSymptom);
-    } else {
-      return GeneralPromptBuilder.buildFollowUpPrompt(conversationHistory);
-    }
-  }
-
-  void _parseResponse(String response) {
-    if (ResponseParser.isDiagnosis(response)) {
-      setState(() {
-        diagnosisComplete = true;
-        finalDiagnosis = response;
-      });
-      return;
-    }
-
-    List<QuestionModel> questions = ResponseParser.parseQuestions(response);
+  void _loadDummyQuestions() {
+    List<QuestionModel> questions = [
+      QuestionModel(
+        id: 'q1',
+        type: 'MCQ',
+        question: 'How long have you been experiencing these symptoms?',
+        options: ['1-2 days', '3-5 days', '1 week', 'More than a week'],
+      ),
+      QuestionModel(
+        id: 'q2',
+        type: 'Input',
+        question: 'Do you have any other symptoms?',
+        options: [],
+      ),
+    ];
 
     for (var question in questions) {
       if (question.isInput) {
@@ -90,29 +73,6 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> {
     });
   }
 
-  void _handleError(dynamic error) {
-    String errorMessage = GeminiService.getErrorMessage(error);
-
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(errorMessage),
-          backgroundColor: AppColors.error,
-          duration: const Duration(seconds: 5),
-          action: SnackBarAction(
-            label: AppConstants.retryButton,
-            textColor: AppColors.textLight,
-            onPressed: () => _generateNextQuestions(),
-          ),
-        ),
-      );
-
-      setState(() {
-        currentQuestions = [];
-      });
-    }
-  }
-
   void _disposeControllers() {
     controllers.forEach((key, controller) => controller.dispose());
     controllers.clear();
@@ -120,21 +80,16 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> {
   }
 
   void _submitAnswers() {
-    StringBuffer answers = StringBuffer();
     bool answered = false;
 
     for (var question in currentQuestions) {
       String? answer;
-
       if (question.isMCQ) {
         answer = selectedOptions[question.id];
       } else {
         answer = controllers[question.id]?.text;
       }
-
       if (answer != null && answer.isNotEmpty) {
-        answers.writeln('Q: ${question.question}');
-        answers.writeln('A: $answer');
         answered = true;
       }
     }
@@ -149,38 +104,34 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> {
       return;
     }
 
-    conversationHistory.add({
-      'role': 'assistant',
-      'content': currentQuestions.map((q) => q.question).join(' / '),
-    });
-    conversationHistory.add({'role': 'user', 'content': answers.toString()});
+    questionCount++;
 
-    setState(() {
-      currentQuestions = [];
-    });
-
-    _generateNextQuestions();
+    if (questionCount >= 2) {
+      _showDiagnosis();
+    } else {
+      setState(() {
+        currentQuestions = [];
+      });
+      _generateDummyQuestions();
+    }
   }
 
-  void _showFinalDiagnosis() {
-    if (finalDiagnosis != null) {
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (context) => ResultsScreen(diagnosis: finalDiagnosis!),
-        ),
-      );
-    }
+  void _showDiagnosis() {
+    String dummyDiagnosis = '''DIAGNOSIS: Sample Health Condition
+DESCRIPTION: This is a placeholder diagnosis for general health symptoms. Your implementation will provide real analysis.
+TREATMENT: Placeholder treatment recommendations. Please consult a doctor.
+URGENCY: Seek medical attention for proper diagnosis and treatment.''';
+
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (context) => ResultsScreen(diagnosis: dummyDiagnosis),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    if (diagnosisComplete) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _showFinalDiagnosis();
-      });
-    }
-
     return Scaffold(
       appBar: AppBar(
         title: const Text(

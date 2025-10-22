@@ -2,9 +2,6 @@ import 'package:flutter/material.dart';
 import '../config/app_colors.dart';
 import '../config/app_constants.dart';
 import '../models/question_model.dart';
-import '../services/gemini_service.dart';
-import '../services/prompt_builder.dart';
-import '../services/response_parser.dart';
 import '../widgets/question_widget.dart';
 import 'results_screen.dart';
 
@@ -23,91 +20,58 @@ class ChatDiagnosisScreen extends StatefulWidget {
 }
 
 class _ChatDiagnosisScreenState extends State<ChatDiagnosisScreen> {
-  List<Map<String, String>> conversationHistory = [];
   List<QuestionModel> currentQuestions = [];
   Map<String, TextEditingController> controllers = {};
   Map<String, String?> selectedOptions = {};
   bool isLoading = false;
-  bool diagnosisComplete = false;
-  String? finalDiagnosis;
+  int questionCount = 0;
 
   @override
   void initState() {
     super.initState();
-    if (widget.imageBase64 != null) {
-      conversationHistory.add({
-        'role': 'user',
-        'content': 'Image: [SKIN_IMAGE_BASE64]',
-        'image': widget.imageBase64!,
-      });
-    } else {
-      conversationHistory.add({
-        'role': 'user',
-        'content': 'Location: ${widget.initialSymptom}',
-      });
-    }
-    _generateNextQuestions();
+    _generateDummyQuestions();
   }
 
-  Future<void> _generateNextQuestions() async {
+  void _generateDummyQuestions() {
     setState(() {
       isLoading = true;
     });
 
     _disposeControllers();
 
-    try {
-      String prompt = _buildPrompt();
-      String? imageBase64;
-
-      if (conversationHistory.isNotEmpty &&
-          conversationHistory[0].containsKey('image')) {
-        imageBase64 = conversationHistory[0]['image'];
-      }
-
-      String response = await GeminiService.generateContent(
-        prompt,
-        imageBase64: imageBase64,
-      );
-      _parseResponse(response);
-    } catch (e) {
-      _handleError(e);
-    } finally {
+    // Simulate API delay
+    Future.delayed(const Duration(seconds: 2), () {
       if (mounted) {
+        _loadDummyQuestions();
         setState(() {
           isLoading = false;
         });
       }
-    }
+    });
   }
 
-  String _buildPrompt() {
-    if (conversationHistory.length == 1) {
-      String? imageBase64;
-      if (conversationHistory[0].containsKey('image')) {
-        imageBase64 = conversationHistory[0]['image'];
-      }
-      return PromptBuilder.buildInitialPrompt(
-        widget.initialSymptom,
-        imageBase64: imageBase64,
-      );
-    } else {
-      return PromptBuilder.buildFollowUpPrompt(conversationHistory);
-    }
-  }
+  void _loadDummyQuestions() {
+    // Dummy questions for UI demonstration
+    List<QuestionModel> questions = [
+      QuestionModel(
+        id: 'q1',
+        type: 'MCQ',
+        question: 'How long have you had this condition?',
+        options: [
+          'Less than a week',
+          '1-2 weeks',
+          '2-4 weeks',
+          'More than a month'
+        ],
+      ),
+      QuestionModel(
+        id: 'q2',
+        type: 'Input',
+        question: 'Please describe any additional symptoms',
+        options: [],
+      ),
+    ];
 
-  void _parseResponse(String response) {
-    if (ResponseParser.isDiagnosis(response)) {
-      setState(() {
-        diagnosisComplete = true;
-        finalDiagnosis = response;
-      });
-      return;
-    }
-
-    List<QuestionModel> questions = ResponseParser.parseQuestions(response);
-
-    // Initialize controllers and selected options
     for (var question in questions) {
       if (question.isInput) {
         controllers[question.id] = TextEditingController();
@@ -121,29 +85,6 @@ class _ChatDiagnosisScreenState extends State<ChatDiagnosisScreen> {
     });
   }
 
-  void _handleError(dynamic error) {
-    String errorMessage = GeminiService.getErrorMessage(error);
-
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(errorMessage),
-          backgroundColor: AppColors.error,
-          duration: const Duration(seconds: 5),
-          action: SnackBarAction(
-            label: AppConstants.retryButton,
-            textColor: AppColors.textLight,
-            onPressed: () => _generateNextQuestions(),
-          ),
-        ),
-      );
-
-      setState(() {
-        currentQuestions = [];
-      });
-    }
-  }
-
   void _disposeControllers() {
     controllers.forEach((key, controller) => controller.dispose());
     controllers.clear();
@@ -151,21 +92,16 @@ class _ChatDiagnosisScreenState extends State<ChatDiagnosisScreen> {
   }
 
   void _submitAnswers() {
-    StringBuffer answers = StringBuffer();
     bool answered = false;
 
     for (var question in currentQuestions) {
       String? answer;
-
       if (question.isMCQ) {
         answer = selectedOptions[question.id];
       } else {
         answer = controllers[question.id]?.text;
       }
-
       if (answer != null && answer.isNotEmpty) {
-        answers.writeln('Q: ${question.question}');
-        answers.writeln('A: $answer');
         answered = true;
       }
     }
@@ -180,38 +116,36 @@ class _ChatDiagnosisScreenState extends State<ChatDiagnosisScreen> {
       return;
     }
 
-    conversationHistory.add({
-      'role': 'assistant',
-      'content': currentQuestions.map((q) => q.question).join(' / '),
-    });
-    conversationHistory.add({'role': 'user', 'content': answers.toString()});
+    questionCount++;
 
-    setState(() {
-      currentQuestions = [];
-    });
-
-    _generateNextQuestions();
+    // After 2 rounds, show diagnosis
+    if (questionCount >= 2) {
+      _showDiagnosis();
+    } else {
+      setState(() {
+        currentQuestions = [];
+      });
+      _generateDummyQuestions();
+    }
   }
 
-  void _showFinalDiagnosis() {
-    if (finalDiagnosis != null) {
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (context) => ResultsScreen(diagnosis: finalDiagnosis!),
-        ),
-      );
-    }
+  void _showDiagnosis() {
+    // Dummy diagnosis
+    String dummyDiagnosis = '''DIAGNOSIS: Sample Skin Condition
+DESCRIPTION: This is a placeholder diagnosis. Your actual implementation will analyze symptoms and provide real medical information.
+TREATMENT: Placeholder treatment recommendations. Consult a dermatologist for proper treatment.
+URGENCY: Please consult a healthcare provider for accurate diagnosis and treatment.''';
+
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (context) => ResultsScreen(diagnosis: dummyDiagnosis),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    if (diagnosisComplete) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _showFinalDiagnosis();
-      });
-    }
-
     return Scaffold(
       appBar: AppBar(
         title: const Text(
